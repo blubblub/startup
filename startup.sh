@@ -7,6 +7,21 @@ INSTALL_DIR="${INSTALL_DIR:-$HOME/project}"
 BRANCH="${BRANCH:-main}"
 NODE_VERSION="${NODE_VERSION:-24}"
 
+# Pinned installer scripts (immutable commit URLs + sha256 of that blob).
+# Homebrew/install install.sh @ d17e74230425aaad45f4c5da9c7d563744cb9b80 (2026-12-02)
+HOMEBREW_INSTALL_URL="https://raw.githubusercontent.com/Homebrew/install/d17e74230425aaad45f4c5da9c7d563744cb9b80/install.sh"
+HOMEBREW_INSTALL_SHA256="1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b"
+# docker/docker-install install.sh @ 6937af6a110f3e5935f3116242eb079505cd56f0 (2026-11-06)
+DOCKER_INSTALL_URL="https://raw.githubusercontent.com/docker/docker-install/6937af6a110f3e5935f3116242eb079505cd56f0/install.sh"
+DOCKER_INSTALL_SHA256="77f623a9f23857ebc45a50e37696fc406e3a60bda4ef17399444f792ecf8895d"
+# ohmyzsh/ohmyzsh tools/install.sh @ f5d571c66d43c47e4e3b47df2fcd0b07c20f0c5a (2026-11-09)
+OHMYZSH_INSTALL_URL="https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/f5d571c66d43c47e4e3b47df2fcd0b07c20f0c5a/tools/install.sh"
+OHMYZSH_INSTALL_SHA256="3f9f1b6269deddc51cdcab2a689f54821e6e62c24401f970de4bfafad328b2ef"
+# nvm-sh/nvm v0.40.8 @ a885b885fef16fac4bc544188fb25e9e37ae83e8
+# v0.40.5 fixed CVE-2026-10796; stay on the 0.40 line (not 0.41).
+NVM_INSTALL_URL="https://raw.githubusercontent.com/nvm-sh/nvm/a885b885fef16fac4bc544188fb25e9e37ae83e8/install.sh"
+NVM_INSTALL_SHA256="48a0eee9a60e07422dce0eb5774754c83889570ca1ee2566c516acbe8af03a9e"
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -32,6 +47,42 @@ log_error() {
 
 command_exists() {
     command -v "$1" >/dev/null 2>&1
+}
+
+# Download url to dest and require the sha256 of a pinned blob. Fails closed.
+download_verified() {
+    local url="$1"
+    local sha256="$2"
+    local dest="$3"
+
+    curl -fsSL "$url" -o "$dest" || return 1
+
+    if command_exists sha256sum; then
+        echo "${sha256}  ${dest}" | sha256sum -c - || return 1
+    elif command_exists shasum; then
+        echo "${sha256}  ${dest}" | shasum -a 256 -c - || return 1
+    else
+        log_error "sha256sum or shasum is required to verify downloads"
+        return 1
+    fi
+}
+
+# Download a pinned script, verify it, run it, then delete it.
+run_verified_script() {
+    local url="$1"
+    local sha256="$2"
+    local interpreter="$3"
+    local dest status=0
+
+    dest="$(mktemp)"
+    if ! download_verified "$url" "$sha256" "$dest"; then
+        rm -f "$dest"
+        return 1
+    fi
+
+    "$interpreter" "$dest" || status=$?
+    rm -f "$dest"
+    return "$status"
 }
 
 detect_os() {
@@ -114,7 +165,10 @@ install_homebrew() {
     fi
     
     log_info "Installing Homebrew..."
-    NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+    NONINTERACTIVE=1 run_verified_script \
+        "$HOMEBREW_INSTALL_URL" \
+        "$HOMEBREW_INSTALL_SHA256" \
+        /bin/bash || return 1
     
     # Add Homebrew to PATH for Apple Silicon Macs
     if [ -d "/opt/homebrew/bin" ]; then
@@ -241,9 +295,13 @@ install_chrome_linux() {
     
     case "$pkg_manager" in
         apt)
-            curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/google-chrome.deb
-            sudo apt-get install -y /tmp/google-chrome.deb
-            rm -f /tmp/google-chrome.deb
+            local deb
+            deb="$(mktemp)"
+            mv "$deb" "${deb}.deb"
+            deb="${deb}.deb"
+            curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o "$deb"
+            sudo apt-get install -y "$deb"
+            rm -f "$deb"
             ;;
         dnf|yum)
             sudo $pkg_manager install -y https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm
@@ -311,7 +369,11 @@ install_oh_my_zsh() {
         log_info "Oh My Zsh already installed"
     else
         log_info "Installing Oh My Zsh..."
-        RUNZSH=no CHSH=no sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
+        # BRANCH is this script's repo checkout, not Oh My Zsh's branch.
+        RUNZSH=no CHSH=no BRANCH=master run_verified_script \
+            "$OHMYZSH_INSTALL_URL" \
+            "$OHMYZSH_INSTALL_SHA256" \
+            sh || return 1
         log_success "Oh My Zsh installed"
     fi
     
@@ -352,7 +414,10 @@ install_nvm() {
     fi
     
     log_info "Installing nvm..."
-    curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
+    run_verified_script \
+        "$NVM_INSTALL_URL" \
+        "$NVM_INSTALL_SHA256" \
+        bash || return 1
     
     # Load nvm
     source "$NVM_DIR/nvm.sh"
@@ -439,11 +504,18 @@ install_docker_linux() {
     fi
     
     log_info "Installing Docker on Linux..."
-    
-    # Use official Docker convenience script
-    curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
-    sudo sh /tmp/get-docker.sh
-    rm -f /tmp/get-docker.sh
+
+    local dest status=0
+    dest="$(mktemp)"
+    if ! download_verified "$DOCKER_INSTALL_URL" "$DOCKER_INSTALL_SHA256" "$dest"; then
+        rm -f "$dest"
+        return 1
+    fi
+    sudo sh "$dest" || status=$?
+    rm -f "$dest"
+    if [ "$status" -ne 0 ]; then
+        return "$status"
+    fi
     
     # Add current user to docker group
     if [ -n "$SUDO_USER" ]; then
