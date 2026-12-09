@@ -6,6 +6,9 @@
 # The reusable workflow is pinned to a tag, never main, so a change on main
 # in blubblub/security-scan cannot change what runs in this repo's CI.
 name: security
+# Ceiling for the called workflow, which only checks out the repo.
+permissions:
+  contents: read
 on:
   push:
     branches: [main]

@@ -4,8 +4,12 @@ Bootstrap script for setting up development environments on macOS and Linux.
 
 ## Quick Start
 
+Clone the repository and run the script locally. Do not pipe it into a shell from `main`.
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/blubblub/startup/main/startup.sh | bash
+git clone https://github.com/blubblub/startup.git
+cd startup
+./startup.sh
 ```
 
 ## What it does
@@ -13,6 +17,8 @@ curl -fsSL https://raw.githubusercontent.com/blubblub/startup/main/startup.sh | 
 - Installs **Git** (via Xcode CLT on macOS, package managers on Linux)
 - Installs **Docker** (Docker Desktop on macOS, Docker Engine on Linux)
 - Optionally clones a repository and runs its install script
+
+Homebrew, Docker, Oh My Zsh, and nvm installers are downloaded from pinned commits and checked with SHA-256 before they run.
 
 ## Environment Variables
 
@@ -26,17 +32,16 @@ curl -fsSL https://raw.githubusercontent.com/blubblub/startup/main/startup.sh | 
 
 ```bash
 # Interactive mode (prompts for repo URL)
-curl -fsSL https://raw.githubusercontent.com/blubblub/startup/main/startup.sh | bash
+./startup.sh
 
 # Clone a specific repository
-curl -fsSL https://raw.githubusercontent.com/blubblub/startup/main/startup.sh | REPO_URL="git@github.com:org/repo.git" bash
+REPO_URL="git@github.com:org/repo.git" ./startup.sh
 
 # Full customization
-curl -fsSL https://raw.githubusercontent.com/blubblub/startup/main/startup.sh | \
-  REPO_URL="git@github.com:org/repo.git" \
+REPO_URL="git@github.com:org/repo.git" \
   INSTALL_DIR="$HOME/myproject" \
   BRANCH="develop" \
-  bash
+  ./startup.sh
 ```
 
 ## License
